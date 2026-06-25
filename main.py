@@ -5,7 +5,6 @@ from pydantic import BaseModel
 import psycopg2
 from psycopg2.extras import RealDictCursor
 
-# Ini yang bikin Swagger UI lu keren
 app = FastAPI(
     title="SIG Kesesuaian Lahan Rambutan",
     description="API Spasial untuk Analisis Lahan Rambutan di Maros",
@@ -19,18 +18,14 @@ DATABASE_URL = "postgresql://macm3@127.0.0.1:5432/db_rambutan"
 def get_db():
     return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
 
-# ==========================================
 # 1. GET /layers (Daftar Layer)
-# ==========================================
 @app.get("/layers", tags=["Metadata"])
 def get_layers():
     return {
         "layers": ["administrasi_wilayah", "curah_hujan", "kemiringan_lereng", "pola_ruang", "kesesuaian_lahan"]
     }
 
-# ==========================================
 # 2. GET /layer/{nama_layer}/geojson
-# ==========================================
 @app.get("/layer/{nama_layer}/geojson", tags=["Data GeoJSON"])
 def get_layer_geojson(nama_layer: str):
     conn = get_db()
@@ -47,9 +42,7 @@ def get_layer_geojson(nama_layer: str):
     conn.close()
     return result['json_build_object']
 
-# ==========================================
 # 3. GET /suitability (Klik Peta -> Muncul Info)
-# ==========================================
 @app.get("/suitability", tags=["Analisis Spasial"])
 def get_suitability(lat: float, lon: float):
     conn = get_db()
@@ -68,9 +61,7 @@ def get_suitability(lat: float, lon: float):
     conn.close()
     return result
 
-# ==========================================
 # 4. POST /analyze (Hitung Luas dari Gambar Polygon)
-# ==========================================
 class PolygonInput(BaseModel):
     geometry: dict
 
@@ -93,9 +84,7 @@ def analyze_polygon(data: PolygonInput):
     conn.close()
     return {"hasil_analisis": rows}
 
-# ==========================================
 # 5. GET /analysis/recommendation (Query Lahan Terbaik)
-# ==========================================
 @app.get("/analysis/recommendation", tags=["Analisis Spasial"])
 def get_recommendation():
     conn = get_db()

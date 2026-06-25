@@ -93,7 +93,7 @@
             }
         }
 
-        // Load layer (Tunggu sebentar saat buka web, karena datanya lumayan besar)
+        // Load layer (tunggu sebent)
         loadLayer('administrasi_wilayah', 'Batas Administrasi (Desa)');
         loadLayer('pola_ruang', 'Pola Ruang (RTRW)');
         loadLayer('kemiringan_lereng', 'Kemiringan Lereng');
@@ -118,7 +118,7 @@
             fetch(`${apiBaseUrl}/suitability?lat=${lat}&lon=${lon}`)
                 .then(res => res.json())
                 .then(data => {
-                    if(!data.kesesuaian) return; // Kalau klik di laut, abaikan
+                    if(!data.kesesuaian) return; 
 
                     let popupContent = `
                         <div class="p-2">
@@ -133,7 +133,7 @@
                 });
         });
 
-        // 7. Fitur Gambar Poligon (Hitung Luas) ala Kelompok 4
+        // 7. Fitur Gambar Poligon (Hitung Luas)
         var drawnItems = new L.FeatureGroup();
         map.addLayer(drawnItems);
         var drawControl = new L.Control.Draw({
@@ -145,7 +145,7 @@
         });
         map.addControl(drawControl);
 
-        let myChart = null; // Variabel buat simpan objek grafik
+        let myChart = null; // variabel simpan objek grafik
 
         map.on(L.Draw.Event.CREATED, function (e) {
             var layer = e.layer;
