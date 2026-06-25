@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SIG Lahan Rambutan - Maros</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body { margin: 0; padding: 0; }
+        #map { width: 100%; height: 100vh; z-index: 1; }
+        #panel-analisis {
+            position: absolute; top: 20px; right: 20px; z-index: 1000;
+            width: 350px; max-height: 90vh; overflow-y: auto;
+        }
+        .leaflet-popup-content-wrapper { background: #1f2937; color: #f3f4f6; border-radius: 8px; }
+        .leaflet-popup-tip { background: #1f2937; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white font-sans">
+
+    <div id="map"></div>
+
+    <div id="panel-analisis" class="bg-gray-800 p-5 rounded-xl shadow-2xl border border-gray-700 hidden">
+        <div class="flex justify-between items-center mb-4">
+            <h2 class="text-xl font-bold text-green-400">📊 Hasil Analisis Area</h2>
+            <button onclick="tutupPanel()" class="text-gray-400 hover:text-red-500 font-bold">X</button>
+        </div>
+        
+        <div id="loading-analisis" class="text-sm text-yellow-400 animate-pulse hidden">Memproses data spasial...</div>
+        
+        <div id="hasil-luas" class="space-y-2 mb-4 text-sm"></div>
+        
+        <canvas id="chartLuas" width="400" height="250"></canvas>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+    
+    <script>
+        // 1. Inisialisasi Peta (Titik Tengah di Maros)
+        var map = L.map('map').setView([-4.9, 119.6], 11);
+
+        // 2. Basemap (Pakai CartoDB Dark Matter biar UI-nya dark mode keren)
+        var darkBasemap = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
+        }).addTo(map);
+
+        var osmBasemap = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap'
+        });
+
+        // 3. Setup Kontrol Layer
+        var baseMaps = {
+            "Dark Mode": darkBasemap,
+            "OSM Standar": osmBasemap
+        };
+        var overlayMaps = {};
+        var layerControl = L.control.layers(baseMaps, overlayMaps, {collapsed: false}).addTo(map);
+
+        // Fungsi pewarnaan Kesesuaian Lahan
+        function getColorKesesuaian(kelas) {
+            if(kelas === 'S1') return '#10b981'; // Hijau
+            if(kelas === 'S2') return '#f59e0b'; // Kuning
+            if(kelas === 'S3') return '#f97316'; // Orange
+            return '#ef4444'; // Merah (N / -)
+        }
+
+        // 4. Fetch Data Layer dari Backend FastAPI kita
+        const apiBaseUrl = "http://127.0.0.1:8000";
+
+        // Fungsi pembantu buat manggil layer
+        async function loadLayer(namaLayer, namaTampilan, isKesesuaian = false) {
+            try {
+                const response = await fetch(`${apiBaseUrl}/layer/${namaLayer}/geojson`);
+                const data = await response.json();
+                
+                var geojsonLayer = L.geoJSON(data, {
+                    style: function(feature) {
+                        if (isKesesuaian) {
+                            return { color: getColorKesesuaian(feature.properties.suai_lahan), weight: 1, fillOpacity: 0.5 };
+                        }
+                        return { color: '#3b82f6', weight: 1, fillOpacity: 0.2 };
+                    }
+                });
+                layerControl.addOverlay(geojsonLayer, namaTampilan);
+            } catch (error) {
+                console.error(`Gagal muat ${namaLayer}:`, error);
+            }
+        }
+
+        // Load layer (Tunggu sebentar saat buka web, karena datanya lumayan besar)
+        loadLayer('administrasi_wilayah', 'Batas Administrasi (Desa)');
+        loadLayer('pola_ruang', 'Pola Ruang (RTRW)');
+        loadLayer('kemiringan_lereng', 'Kemiringan Lereng');
+        loadLayer('curah_hujan', 'Curah Hujan');
+        loadLayer('kesesuaian_lahan', 'Kesesuaian Lahan Rambutan', true);
+
+        // 5. Fetch Layer Rekomendasi (God Tier)
+        fetch(`${apiBaseUrl}/analysis/recommendation`)
+            .then(res => res.json())
+            .then(data => {
+                var rekomLayer = L.geoJSON(data, {
+                    style: { color: '#06b6d4', weight: 2, fillOpacity: 0.6 }
+                }).bindPopup("<b>Lahan Rekomendasi (S1/S2 + Hortikultura + Datar)</b>");
+                layerControl.addOverlay(rekomLayer, '🌟 Rekomendasi Lahan Terbaik');
+            });
+
+        // 6. Fitur Klik Peta (Identifikasi Titik / Suitability)
+        map.on('click', function(e) {
+            let lat = e.latlng.lat;
+            let lon = e.latlng.lng;
+
+            fetch(`${apiBaseUrl}/suitability?lat=${lat}&lon=${lon}`)
+                .then(res => res.json())
+                .then(data => {
+                    if(!data.kesesuaian) return; // Kalau klik di laut, abaikan
+
+                    let popupContent = `
+                        <div class="p-2">
+                            <h3 class="text-green-400 font-bold border-b border-gray-600 pb-1 mb-2">Detail Lokasi</h3>
+                            <p><b>Kesesuaian:</b> ${data.kesesuaian}</p>
+                            <p><b>Pola Ruang:</b> ${data.pola_ruang}</p>
+                            <p><b>Lereng:</b> ${data.lereng}</p>
+                            <p class="text-xs text-gray-400 mt-2">Lat: ${lat.toFixed(4)}, Lon: ${lon.toFixed(4)}</p>
+                        </div>
+                    `;
+                    L.popup().setLatLng(e.latlng).setContent(popupContent).openOn(map);
+                });
+        });
+
+        // 7. Fitur Gambar Poligon (Hitung Luas) ala Kelompok 4
+        var drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+        var drawControl = new L.Control.Draw({
+            edit: { featureGroup: drawnItems },
+            draw: {
+                polygon: true,
+                polyline: false, rectangle: false, circle: false, marker: false, circlemarker: false
+            }
+        });
+        map.addControl(drawControl);
+
+        let myChart = null; // Variabel buat simpan objek grafik
+
+        map.on(L.Draw.Event.CREATED, function (e) {
+            var layer = e.layer;
+            drawnItems.clearLayers(); // Hapus gambar lama
+            drawnItems.addLayer(layer);
+
+            // Buka Panel
+            document.getElementById('panel-analisis').classList.remove('hidden');
+            document.getElementById('loading-analisis').classList.remove('hidden');
+            document.getElementById('hasil-luas').innerHTML = '';
+
+            var geojsonGeom = layer.toGeoJSON().geometry;
+
+            // Kirim ke Backend API
+            fetch(`${apiBaseUrl}/analyze`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ geometry: geojsonGeom })
+            })
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById('loading-analisis').classList.add('hidden');
+                
+                let hasilDiv = document.getElementById('hasil-luas');
+                let labels = [];
+                let values = [];
+                let totalArea = 0;
+
+                data.hasil_analisis.forEach(item => {
+                    let kelas = item.suai_lahan || 'Tidak Terdefinisi';
+                    let luas = parseFloat(item.luas_ha);
+                    totalArea += luas;
+
+                    labels.push(kelas);
+                    values.push(luas);
+
+                    hasilDiv.innerHTML += `
+                        <div class="flex justify-between bg-gray-700 p-2 rounded">
+                            <span>Kelas ${kelas}</span>
+                            <span class="font-bold">${luas} Ha</span>
+                        </div>
+                    `;
+                });
+
+                hasilDiv.innerHTML += `
+                    <div class="flex justify-between bg-gray-900 p-2 rounded mt-2 border border-gray-600">
+                        <span class="text-green-400 font-bold">Total Area</span>
+                        <span class="text-green-400 font-bold">${totalArea.toFixed(2)} Ha</span>
+                    </div>
+                `;
+
+                // Update Grafik Chart.js
+                if(myChart) myChart.destroy();
+                var ctx = document.getElementById('chartLuas').getContext('2d');
+                myChart = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Luas Lahan (Ha)',
+                            data: values,
+                            backgroundColor: ['#10b981', '#f59e0b', '#f97316', '#ef4444'],
+                        }]
+                    },
+                    options: { scales: { y: { beginAtZero: true } }, plugins: { legend: { display: false } } }
+                });
+            });
+        });
+
+        function tutupPanel() {
+            document.getElementById('panel-analisis').classList.add('hidden');
+        }
+    </script>
+</body>
+</html>

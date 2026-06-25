@@ -1,0 +1,9 @@
+# Python environment
+venv/
+__pycache__/
+
+# Mac system files
+.DS_Store
+
+# (Opsional) Kalau file .geojson lu ukurannya raksasa dan lu gamau upload, hapus tanda pagar di bawah ini
+# *.geojson
